@@ -1,0 +1,45 @@
+# TrainingArguments 配置
+output_dir: "/mnt/share2/home/zhangxj/runs/zhangxj_recurrent_gate_solution_custom_lora_gsm8k_E1_B4_250701"
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 1
+num_train_epochs: 1
+max_seq_len: 512
+max_samples: 10000
+learning_rate: 4.0e-5
+lr_scheduler_type: "cosine"
+warmup_ratio: 0.1
+label_names: "labels"
+remove_unused_columns: false
+save_steps: 500
+save_total_limit: 1
+do_eval: false
+eval_strategy: "no"
+eval_steps: 100
+log_level: "info"
+logging_strategy: "steps"
+logging_steps: 1
+seed: 42
+report_to: "none"
+max_grad_norm: 0.2
+weight_decay: 1.0e-4
+
+# ModelArgs 配置
+model_path: "/mnt/share2/llm_zoo/huginn-0125"
+dataset_path: "/mnt/share2/home/zhangxj/workspace/datasets/train_math_gsm8k_aqua_mawps_10k_20250612.json"
+max_seq_len: 512
+max_samples: 10000
+router_type: "gate"
+num_branches: 4
+num_steps: "16,4"
+per_branch_depth: 1
+mean_backprop_depth: 8
+mean_recurrence: 32
+num_choices: 1
+use_peft: "lora"
+custom_bos_token: "<|begin_header|>Huginn<|end_header|>"
+label_type: "solution"
+topk_method: "noaux_tc"
+scoring_func: "sigmoid"
+aux_loss_alpha: 0.0
+update_rate: 0.001
+is_debug: false 

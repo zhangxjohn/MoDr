@@ -157,6 +157,7 @@ class RavenConfig(PretrainedConfig):
         topk_method: str = 'greedy',
         n_group: int = 1,
         topk_group: int = 1,
+        # router_infer_horizon: int = 10,
         transformers_version: str = "4.47.1",
         **kwargs,
     ):
@@ -224,6 +225,7 @@ class RavenConfig(PretrainedConfig):
         self.topk_method = topk_method
         self.n_group = n_group
         self.topk_group = topk_group
+        # self.router_infer_horizon = router_infer_horizon
         self.router_choice_idx = None
         super().__init__(
             # pad_token_id=65509,

@@ -78,8 +78,8 @@ def get_three_prompt(prompt_type, data_name):
     spec.loader.exec_module(module)
     
     if hasattr(module, 'system_prompt'):
-        # system_prompt = module.system_prompt
-        system_prompt = "Think carefully and put your final answer within \\boxed{}."
+        system_prompt = module.system_prompt
+        # system_prompt = "Think carefully and put your final answer within \\boxed{}."
     else:
         raise AttributeError(f"'system_prompt' not found in {file_path}")
     

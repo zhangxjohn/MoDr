@@ -1444,6 +1444,7 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
         """Dispatcher - use HF generate in all normal cases.
         If BOTH `criterion` AND `exit_threshold` are provided as not None, we use adaptive compute.
         """
+        self.trajectory_choice_idx = []
         if kwargs.get("criterion", None) is not None and kwargs.get("exit_threshold", None) is not None:
             print("Dispatching to custom generate function call")
             return self.generate_with_adaptive_compute(*args, **kwargs)

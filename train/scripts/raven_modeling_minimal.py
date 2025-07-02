@@ -25,6 +25,7 @@ from transformers.generation.utils import GenerateDecoderOnlyOutput
 
 import torch.nn.functional as F
 from transformers import GenerationConfig
+from collections import Counter
 
 
 class RavenPreTrainedModel(PreTrainedModel):
@@ -914,18 +915,49 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
                 topk_weight, aux_loss = 0, None
                 topk_idx = random.randint(0, self.config.num_branches - 1)
             elif self.config.router_type == "random":
-                topk_idx = random.sample(range(self.config.num_branches), x.shape[0])
-                topk_idx = torch.tensor([topk_idx], dtype=torch.int).to(x.device).reshape(x.shape[0], 1)
-                topk_weight = torch.tensor([[1]*x.shape[0]], dtype=input_embeds.dtype).to(x.device).reshape(x.shape[0], 1)
-                aux_loss = None
-            elif self.config.router_type == "gate":
                 if self.config.router_choice_idx is None:
-                    input_router = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
-                    topk_idx, topk_weight, aux_loss = self.router[idx_router](input_router, mask=mask) 
+                    topk_idx = random.sample(range(self.config.num_branches), x.shape[0])
+                    topk_idx = torch.tensor([topk_idx], dtype=torch.int).to(x.device).reshape(x.shape[0], 1)
+                    topk_weight = torch.tensor([[1]*x.shape[0]], dtype=input_embeds.dtype).to(x.device).reshape(x.shape[0], 1)
+                    aux_loss = None
                 else:
                     topk_idx = torch.tensor([[self.config.router_choice_idx]], dtype=torch.int).to(x.device)
                     topk_weight = torch.tensor([[1]], dtype=input_embeds.dtype).to(x.device)
                     aux_loss = None
+            elif self.config.router_type == "gate":
+                if self.config.router_choice_idx is None:
+                    if self.training:
+                        input_router = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
+                        topk_idx, topk_weight, aux_loss = self.router[idx_router](input_router, mask=mask)                         
+                    else:
+                        topk_idx_count = []
+                        for _ in range(5):
+                            x = self.initialize_state(input_embeds) if input_states is None else input_states.clone()
+                            input_router = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
+                            topk_idx, topk_weight, aux_loss = self.router[idx_router](input_router, mask=mask) 
+                            topk_idx_count.append(topk_idx.item())
+                        topk_idx_count = Counter(topk_idx_count)
+                        topk_idx = max(topk_idx_count, key=topk_idx_count.get)
+                        topk_idx = torch.tensor([[topk_idx]], dtype=torch.int).to(x.device)
+                        topk_weight = torch.tensor([[1]], dtype=input_embeds.dtype).to(x.device)
+                        aux_loss = None
+
+                        while True:
+                            x = self.initialize_state(input_embeds) if input_states is None else input_states.clone()
+                            input_router_ = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
+                            topk_idx_, _, _ = self.router[idx_router](input_router_, mask=mask) 
+                            if topk_idx_.item() == topk_idx.item():
+                                break
+                else:
+                    if self.config.router_choice_idx == 'random':
+                        topk_idx = random.sample(range(self.config.num_branches), x.shape[0])
+                        topk_idx = torch.tensor([topk_idx], dtype=torch.int).to(x.device).reshape(x.shape[0], 1)
+                        topk_weight = torch.tensor([[1]*x.shape[0]], dtype=input_embeds.dtype).to(x.device).reshape(x.shape[0], 1)
+                        aux_loss = None
+                    else:
+                        topk_idx = torch.tensor([[self.config.router_choice_idx]], dtype=torch.int).to(x.device)
+                        topk_weight = torch.tensor([[1]], dtype=input_embeds.dtype).to(x.device)
+                        aux_loss = None
 
                 aux_losses += aux_loss if aux_loss is not None else 0
                 self.topk_idxs.append(topk_idx)
@@ -1024,9 +1056,8 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
         self._moe_router_counts.append(choice_counts)
         self._moe_router_counts.append(aux_losses/num_choices)
 
-        # if not self.training and choice_counts != {} and self.config.router_type == "gate":
-        #     print(choice_counts)
-        #     print("--------------------------------")
+        if not self.training and choice_counts != {}:
+            self.trajectory_choice_idx.append(choice_counts)
 
         return self.transformer.ln_f(x), num_steps_no_grad, num_steps_with_grad, x.detach(), block_idx, attn_maps
 
@@ -1411,6 +1442,7 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
         """Dispatcher - use HF generate in all normal cases.
         If BOTH `criterion` AND `exit_threshold` are provided as not None, we use adaptive compute.
         """
+        self.trajectory_choice_idx = []
         if kwargs.get("criterion", None) is not None and kwargs.get("exit_threshold", None) is not None:
             print("Dispatching to custom generate function call")
             return self.generate_with_adaptive_compute(*args, **kwargs)

@@ -1,7 +1,7 @@
 cd /mnt/share2/home/zhangxj/workspace/dynamic_recurrent
 
 
-output_dir=/mnt/share2/home/zhangxj/runs/zhangxj_recurrent_multi_router_solution_custom_lora_gsm8k_E4_B4_250623
+output_dir=/mnt/share2/home/zhangxj/runs/zhangxj_recurrent_gate_solution_custom_lora_gsm8k_E4_B4_250627
 
 CUDA_VISIBLE_DEVICES=0 PYTHONPATH=. /home/cola/miniconda3/envs/cola/bin/python train/scripts/sft.py \
     --model_path /mnt/share2/llm_zoo/huginn-0125 \
@@ -18,7 +18,7 @@ CUDA_VISIBLE_DEVICES=0 PYTHONPATH=. /home/cola/miniconda3/envs/cola/bin/python t
     --lr_scheduler_type cosine \
     --warmup_ratio 0.1 \
     --label_names labels \
-    --router_type ds \
+    --router_type gate \
     --use_peft lora \
     --num_choices 1 \
     --num_branches 4 \
@@ -44,3 +44,5 @@ CUDA_VISIBLE_DEVICES=0 PYTHONPATH=. /home/cola/miniconda3/envs/cola/bin/python t
     --report_to "none" \
     --max_grad_norm 0.2 \
     --weight_decay 1e-4 \
+
+

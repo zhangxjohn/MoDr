@@ -1,5 +1,6 @@
 # Adaptive Recurrent LLM
 
+![Architecture](figures/Architecture.png)
 
 ## Math Reasoning
 | Method | GSM8K | MAWPS | AQuA | MultiArith | AddSub | SingleEq |
