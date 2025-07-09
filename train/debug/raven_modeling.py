@@ -1,4 +1,8 @@
-"""Minimal modeling.py file for HF compatibility and funny zero-shot experiments. Best used for inference, finetuning should work, but is untested with this implementation."""
+"""Minimal modeling.py file for HF compatibility and funny zero-shot experiments. Best used for inference, finetuning should work, but is untested with this implementation.
+
+失败，累计求和无法提高性能
+zhangxj_recurrent_gate_solution_custom_lora_gsm8k_E4_B4_250702
+"""
 import os
 
 import torch

@@ -900,16 +900,16 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
 
         num_choices = getattr(self.config, 'num_choices') if num_choices is None else num_choices
 
-        # if self.training and num_choices > 1:
-        #     num_steps_no_grad = max(1, math.ceil(num_steps_no_grad / num_choices))
-        #     num_steps_with_grad = max(1, math.ceil(num_steps_with_grad / num_choices))
+        if self.training and num_choices > 1:
+            num_steps_no_grad = max(1, math.ceil(num_steps_no_grad / num_choices))
+            num_steps_with_grad = max(1, math.ceil(num_steps_with_grad / num_choices))
 
         choice_counts = {}
         for bs in range(x.shape[0]):
             choice_counts[f"sample_{bs}"] = []
         aux_losses = 0
         aux_loss = None
-        # out_x = []
+        out_x = []
         for idx_router in range(num_choices):
             if self.config.router_type == "normal":
                 topk_weight, aux_loss = 0, None
@@ -926,28 +926,30 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
                     aux_loss = None
             elif self.config.router_type == "gate":
                 if self.config.router_choice_idx is None:
-                    if self.training:
-                        input_router = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
-                        topk_idx, topk_weight, aux_loss = self.router[idx_router](input_router, mask=mask)                         
-                    else:
-                        topk_idx_count = []
-                        for _ in range(5):
-                            x = self.initialize_state(input_embeds) if input_states is None else input_states.clone()
-                            input_router = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
-                            topk_idx, topk_weight, aux_loss = self.router[idx_router](input_router, mask=mask) 
-                            topk_idx_count.append(topk_idx.item())
-                        topk_idx_count = Counter(topk_idx_count)
-                        topk_idx = max(topk_idx_count, key=topk_idx_count.get)
-                        topk_idx = torch.tensor([[topk_idx]], dtype=torch.int).to(x.device)
-                        topk_weight = torch.tensor([[1]], dtype=input_embeds.dtype).to(x.device)
-                        aux_loss = None
+                    input_router = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
+                    topk_idx, topk_weight, aux_loss = self.router[idx_router](input_router, mask=mask) 
+                    # if self.training or num_choices > 1:
+                    #     input_router = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
+                    #     topk_idx, topk_weight, aux_loss = self.router[idx_router](input_router, mask=mask)                         
+                    # else:
+                    #     topk_idx_count = []
+                    #     for _ in range(5):
+                    #         x = self.initialize_state(input_embeds) if input_states is None else input_states.clone()
+                    #         input_router = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
+                    #         topk_idx, topk_weight, aux_loss = self.router[idx_router](input_router, mask=mask) 
+                    #         topk_idx_count.append(topk_idx.item())
+                    #     topk_idx_count = Counter(topk_idx_count)
+                    #     topk_idx = max(topk_idx_count, key=topk_idx_count.get)
+                    #     topk_idx = torch.tensor([[topk_idx]], dtype=torch.int).to(x.device)
+                    #     topk_weight = torch.tensor([[1]], dtype=input_embeds.dtype).to(x.device)
+                    #     aux_loss = None
 
-                        while True:
-                            x = self.initialize_state(input_embeds) if input_states is None else input_states.clone()
-                            input_router_ = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
-                            topk_idx_, _, _ = self.router[idx_router](input_router_, mask=mask) 
-                            if topk_idx_.item() == topk_idx.item():
-                                break
+                    #     while True:
+                    #         x = self.initialize_state(input_embeds) if input_states is None else input_states.clone()
+                    #         input_router_ = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
+                    #         topk_idx_, _, _ = self.router[idx_router](input_router_, mask=mask) 
+                    #         if topk_idx_.item() == topk_idx.item():
+                    #             break
                 else:
                     if self.config.router_choice_idx == 'random':
                         topk_idx = random.sample(range(self.config.num_branches), x.shape[0])
@@ -1018,11 +1020,11 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
                         freqs_cis=freqs_cis, mask=mask, past_key_values=past_key_values,
                         block_idx=block_idx, attn_maps=attn_maps, return_attn=return_attn)
 
-            # if self.config.router_type == "gate":
-            #     if idx_router != num_choices - 1:
-            #         out_x.append(x * 0.001)
-            #     else:
-            #         out_x.append(x)
+            if self.config.router_type == "gate" and num_choices > 1:
+                if idx_router != num_choices - 1:
+                    out_x.append(x)
+                else:
+                    out_x.append(x)
 
             # hidden_states.append(torch.mean(x, dim=1))
             # if len(hidden_states) > 1:
@@ -1049,8 +1051,8 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
             if aux_loss is not None:
                 x = AddAuxiliaryLoss.apply(x, aux_loss)
 
-        # if self.config.router_type == "gate":
-        #     x = torch.mean(torch.stack(out_x), dim=0)
+        if self.config.router_type == "gate" and len(out_x) > 1:
+            x = torch.mean(torch.stack(out_x), dim=0)
 
         self._moe_router_counts.clear()
         self._moe_router_counts.append(choice_counts)
@@ -1278,7 +1280,7 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
             if return_block_idx is None:
                 return_block_idx = tmp_block_idx
 
-        if self.config.router_type == "gate":
+        if self.config.router_type == "gate" and self.training:
             y = (y.view(*topk_weight.shape, orig_shape[1], -1) * topk_weight.unsqueeze(-1).unsqueeze(-1)).sum(1)
         y = y.view(*orig_shape)
 

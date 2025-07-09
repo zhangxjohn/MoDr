@@ -19,7 +19,7 @@ from swanlab.integration.transformers import SwanLabCallback
 from train.raven_collator import CollatorForCompletionOnly
 from train.raven_config_minimal import RavenConfig
 from train.raven_trainer import RavenTrainer
-from train.debug.raven_modeling import RavenForCausalLM, svd_decompose
+from train.debug.raven_modeling_minimal import RavenForCausalLM, svd_decompose
 
 def formatting_prompt_func(example, tokenizer, custom_bos_token, label_type="answer"):
     messages = []
@@ -325,16 +325,16 @@ def main():
     #     model = merge_param_dict(logic_param_dict_3, model, 3)
     #     model.apply_lora_hook()
 
-    checkpoint_path = "/mnt/share2/home/zhangxj/runs/zhangxj_recurrent_random_solution_custom_lora_gsm8k_E4_B4_250627/final"
-    model_config_checkpoint = RavenConfig.from_pretrained(checkpoint_path)
-    model_checkpoint = RavenForCausalLM.from_pretrained(checkpoint_path, config=model_config_checkpoint)
+    # checkpoint_path = "/mnt/share2/home/zhangxj/runs/zhangxj_recurrent_random_solution_custom_lora_gsm8k_E4_B4_250627/final"
+    # model_config_checkpoint = RavenConfig.from_pretrained(checkpoint_path)
+    # model_checkpoint = RavenForCausalLM.from_pretrained(checkpoint_path, config=model_config_checkpoint)
 
-    for name, param in model_checkpoint.lora_decompose_param_dict.items():
-        model.lora_decompose_param_dict[name] = param
-        model.lora_decompose_param_dict[name].requires_grad = False
-    model.apply_lora_hook()
-    del model_checkpoint
-    del model_config_checkpoint
+    # for name, param in model_checkpoint.lora_decompose_param_dict.items():
+    #     model.lora_decompose_param_dict[name] = param
+    #     model.lora_decompose_param_dict[name].requires_grad = False
+    # model.apply_lora_hook()
+    # del model_checkpoint
+    # del model_config_checkpoint
 
     collator = CollatorForCompletionOnly(tokenizer=tokenizer,
                                          max_sequence_length=max_sequence_length,

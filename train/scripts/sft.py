@@ -326,11 +326,11 @@ def main():
                                          log_level=training_args.log_level,
                                          custom_bos_token=custom_bos_token)
 
-    swanlab_callback = SwanLabCallback(
-        project="RecurrentGPT",
-        workspace="d-lab",
-        experiment_name=training_args.output_dir.split("/")[-1]
-    )
+    # swanlab_callback = SwanLabCallback(
+    #     project="RecurrentGPT",
+    #     workspace="d-lab",
+    #     experiment_name=training_args.output_dir.split("/")[-1]
+    # )
 
     trainer = RavenTrainer(
         model=model,
@@ -339,7 +339,7 @@ def main():
         args=training_args,
         data_collator=collator,
         custom_bos_token=custom_bos_token,
-        callbacks=[swanlab_callback]
+        # callbacks=[swanlab_callback]
     )
 
     trainer.print_trainable_parameters()

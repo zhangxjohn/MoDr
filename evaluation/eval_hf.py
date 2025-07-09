@@ -53,7 +53,7 @@ def parse_args():
     parser.add_argument("--completions_save_dir", default=f"{script_dir}/completions", type=str)
     # parser.add_argument("--use_qwen_check", action="store_true")
     parser.add_argument("--num_steps", default=16, type=int)
-    parser.add_argument("--router_choice_idx", default=None, type=int)
+    parser.add_argument("--router_choice_idx", default=None, type=str)
     args = parser.parse_args()
     
     args.top_p = 1 if args.temperature == 0 else args.top_p # top_p must be 1 when using greedy 
@@ -157,6 +157,8 @@ def infer(args):
         svd_cache_file = args.svd_cache_file
         assert os.path.exists(svd_cache_file)
         config.svd_cache_file = svd_cache_file
+    if args.router_choice_idx is not None and args.router_choice_idx != "random":
+        args.router_choice_idx = int(args.router_choice_idx)
     config.router_choice_idx = args.router_choice_idx
 
     llm = RavenForCausalLM.from_pretrained(model_name_or_path, config=config, torch_dtype=torch.float16)

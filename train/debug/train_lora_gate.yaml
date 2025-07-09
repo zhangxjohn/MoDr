@@ -1,5 +1,5 @@
 # TrainingArguments 配置
-output_dir: "/mnt/share2/home/zhangxj/runs/zhangxj_recurrent_gate_solution_custom_lora_gsm8k_E1_B4_250701"
+output_dir: "/mnt/share2/home/zhangxj/runs/zhangxj_recurrent_gate_solution_custom_lora_gsm8k_E1_B4_250704"
 per_device_train_batch_size: 4
 gradient_accumulation_steps: 1
 num_train_epochs: 1
@@ -26,8 +26,6 @@ weight_decay: 1.0e-4
 # ModelArgs 配置
 model_path: "/mnt/share2/llm_zoo/huginn-0125"
 dataset_path: "/mnt/share2/home/zhangxj/workspace/datasets/train_math_gsm8k_aqua_mawps_10k_20250612.json"
-max_seq_len: 512
-max_samples: 10000
 router_type: "gate"
 num_branches: 4
 num_steps: "16,4"
