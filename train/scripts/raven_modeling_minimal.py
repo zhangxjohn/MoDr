@@ -628,8 +628,7 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
             else:
                 d, k = (self.config.n_embd, self.config.n_embd)
             B = torch.zeros(size=(d, lora_r), requires_grad=True)
-            A = torch.empty((lora_r, k), requires_grad=True)
-
+            A = torch.empty((lora_r, k), requires_grad=True)   
             return A, B
 
         decompose_param_dict = torch.nn.ParameterDict()
@@ -964,14 +963,15 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
                 aux_losses += aux_loss if aux_loss is not None else 0
                 self.topk_idxs.append(topk_idx)
             
-            for bs in range(x.shape[0]):
-                try:
+            if self.config.router_type in ["random", "gate"]:
+                for bs in range(x.shape[0]):
                     try:
-                        choice_counts[f"sample_{bs}"].append(topk_idx[bs].data.tolist())
+                        try:
+                            choice_counts[f"sample_{bs}"].append(topk_idx[bs].data.tolist())
+                        except:
+                            choice_counts[f"sample_{bs}"].append(topk_idx[bs].item())
                     except:
-                        choice_counts[f"sample_{bs}"].append(topk_idx[bs].item())
-                except:
-                    choice_counts[f"sample_{bs}"].append(topk_idx[bs])
+                        choice_counts[f"sample_{bs}"].append(topk_idx[bs])
 
             with torch.no_grad():
                 # ultra annoying in ddp due to

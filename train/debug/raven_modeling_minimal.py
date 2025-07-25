@@ -1020,7 +1020,7 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
                         topk_weight=topk_weight,
                         input_embeds=input_embeds,
                         freqs_cis=freqs_cis, mask=mask, past_key_values=past_key_values,
-                        block_idx=block_idx, attn_maps=attn_maps, return_attn=return_attn, add_weight=True)
+                        block_idx=block_idx, attn_maps=attn_maps, return_attn=return_attn)
 
             # if self.config.router_type == "gate":
             #     if idx_router != num_choices - 1:
@@ -1243,7 +1243,6 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
         block_idx: Union[torch.Tensor, int],
         attn_maps: dict = {},
         return_attn: bool = False,
-        add_weight: bool = False,
     ):
         orig_shape = x.shape # [bsz, seq_len, h]
         flat_topk_idx = topk_idx.view(-1) # [bsz * topk]
@@ -1283,7 +1282,7 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
             if return_block_idx is None:
                 return_block_idx = tmp_block_idx
 
-        if self.training and self.config.router_type == "gate" and add_weight:
+        if self.training and self.config.router_type == "gate":
             y = (y.view(*topk_weight.shape, orig_shape[1], -1) * topk_weight.unsqueeze(-1).unsqueeze(-1)).sum(1)
         y = y.view(*orig_shape)
 

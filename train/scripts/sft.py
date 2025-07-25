@@ -26,7 +26,8 @@ def formatting_prompt_func(example, tokenizer, custom_bos_token, label_type="ans
     # if 'task' in example and example['task'] == 'math':
     messages.append({
         "role": "system",
-        "content": "Think carefully and put your final answer within \\boxed{}."
+        # "content": "Think carefully and put your final answer within \\boxed{}."
+        "content": "Please reason step by step, and put your final answer within \\boxed{}."
     })
     messages.append({
         "role": "user", 
@@ -164,6 +165,14 @@ class ModelArgs:
         default=1e-4,
         metadata={"help": "Update rate for branch routing."},
     )
+    lora_r: int = field(
+        default=16,
+        metadata={"help": "Rank of the LoRA matrix."},
+    )
+    lora_alpha: int = field(
+        default=16,
+        metadata={"help": "Alpha for the LoRA matrix."},
+    )
     is_debug: bool = field(
         default=False,
         metadata={"help": "Whether to run in debug mode."},
@@ -220,6 +229,8 @@ def main():
     scoring_func = model_args.scoring_func
     aux_loss_alpha = model_args.aux_loss_alpha
     update_rate = model_args.update_rate
+    lora_r = model_args.lora_r
+    lora_alpha = model_args.lora_alpha
     print(f"Train args: {training_args}\n{model_args}")
 
     remaining_parser = argparse.ArgumentParser()
@@ -265,6 +276,8 @@ def main():
     model_config.mean_recurrence = mean_recurrence
     model_config.fine_tuning_algorithm = fine_tuning_algorithm
     model_config.target_modules = target_modules
+    model_config.lora_r = lora_r
+    model_config.lora_alpha = lora_alpha
     model_config.svd_cache_file = "/mnt/share2/home/zhangxj/workspace/decompose_tensor.pt"
     model = RavenForCausalLM.from_pretrained(model_path, config=model_config, trust_remote_code=True)
     if training_args.deepspeed is not None:
@@ -326,11 +339,11 @@ def main():
                                          log_level=training_args.log_level,
                                          custom_bos_token=custom_bos_token)
 
-    # swanlab_callback = SwanLabCallback(
-    #     project="RecurrentGPT",
-    #     workspace="d-lab",
-    #     experiment_name=training_args.output_dir.split("/")[-1]
-    # )
+    swanlab_callback = SwanLabCallback(
+        project="RecurrentGPT",
+        workspace="d-lab",
+        experiment_name=training_args.output_dir.split("/")[-1]
+    )
 
     trainer = RavenTrainer(
         model=model,
@@ -339,7 +352,7 @@ def main():
         args=training_args,
         data_collator=collator,
         custom_bos_token=custom_bos_token,
-        # callbacks=[swanlab_callback]
+        callbacks=[swanlab_callback]
     )
 
     trainer.print_trainable_parameters()
