@@ -108,7 +108,7 @@ def infer(args):
     model_name_or_path = args.model_name_or_path
     print(f"current eval model: {model_name_or_path}")
         
-    examples = load_data(args.data_name, args.split, args.data_dir)
+    examples = load_data(args.data_name, args.split, args.data_dir, type="jsonl")
     if args.end_idx == -1:
         args.end_idx = len(examples)
     examples = examples[args.start_idx:args.end_idx]

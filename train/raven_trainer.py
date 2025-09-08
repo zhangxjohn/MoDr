@@ -82,7 +82,8 @@ class RavenTrainer(Trainer):
                     avg_count = sum(expert_counts).float()/len(expert_counts)
                     for i, count in enumerate(expert_counts):
                         error = avg_count - count.float()
-                        model.router[idx_router].e_score_correction_bias.data[i] += model.config.update_rate * torch.sign(error)  
+                        model.router[idx_router].e_score_correction_bias.data[i] += model.config.update_rate * torch.sign(error)
+                    print("e_score_correction_bias", model.router[idx_router].e_score_correction_bias.data)
         model.topk_idxs = []
 
     def _sample_distributed(self, samples, rank, world_size):

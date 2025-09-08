@@ -932,7 +932,7 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
                     #     topk_idx, topk_weight, aux_loss = self.router[idx_router](input_router, mask=mask)                         
                     # else:
                     #     topk_idx_count = []
-                    #     for _ in range(5):
+                    #     for _ in range(10):
                     #         x = self.initialize_state(input_embeds) if input_states is None else input_states.clone()
                     #         input_router = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
                     #         topk_idx, topk_weight, aux_loss = self.router[idx_router](input_router, mask=mask) 
