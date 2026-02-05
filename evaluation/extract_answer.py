@@ -36,7 +36,7 @@ def parse_args():
     parser.add_argument('--n_sampling', type=int, default=1, help="n for sampling")
     parser.add_argument("--k", type=int, default=1, help="Value of k for pass@k calculation")
     parser.add_argument("--data_dir", default=f"{script_dir}/data", type=str)
-    parser.add_argument('--data_name', type=str, default="commonsense_15k", help='identify how to extract answer')
+    parser.add_argument('--data_name', type=str, default="extract_answer", help='identify how to extract answer')
     parser.add_argument("--split", default="test", type=str)
     parser.add_argument('--start_idx', type=int, default=0, help="data[start:end]")
     parser.add_argument('--end_idx', type=int, default=30, help="data[start:end], if -1, data[start:]")
@@ -77,7 +77,7 @@ def get_three_prompt(prompt_type, data_name):
     spec.loader.exec_module(module)
     
     if hasattr(module, 'system_prompt'):
-        system_prompt = "You are a helpful assistant. You are given a question and a response. You only need to extract the answer from the response. And then put the final answer within \\boxed{}. Do not include any other text."
+        system_prompt = "You are a helpful teaching assistant. You are given a question and a student's response. You need to extract the answer from the student's response and help students check if their answer is correct. If the student's response contains a number(digit) or box answer, then put the final answer within \\boxed{}. If the response is empty or does not contain an answer, you should simply return 'None'. Do not include any other text. Please respect the facts and do not fabricate an answer."
     else:
         raise AttributeError(f"'system_prompt' not found in {file_path}")
     
@@ -93,9 +93,6 @@ def get_three_prompt(prompt_type, data_name):
 
     return system_prompt, few_shot_prompt, question_format
 
-no_thinking_prompt = "Okay, I think I have finished thinking."
-
-skip_trap_thinking_prompt = "Stay awake and keep your insight."
 
 def infer(args):
     model_name_or_path = args.model_name_or_path
@@ -109,7 +106,7 @@ def infer(args):
     generation_epoch = n_sampling // factor
     print(f"use n = {factor}, generation epoch is: {generation_epoch}")
 
-    examples = load_data(args.data_name, args.split, args.data_dir)
+    examples = load_data(args.data_name, args.split, args.data_dir, type="jsonl")
     if args.end_idx == -1:
         args.end_idx = len(examples)
     examples = examples[args.start_idx:args.end_idx]
@@ -143,15 +140,13 @@ def infer(args):
             cur_prompt = few_shot_prompt + question_format.format(question=question)
         else:
             cur_prompt = question_format.format(question=question)
-        cur_prompt = f"Question: {question}\nResponse: {response}"
+        cur_prompt = f"### Question:\n {question}\n ### Student's Response:\n {response}"
         if args.surround_with_messages:
             messages = [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": cur_prompt}
             ]
             cur_prompt = get_conversation_prompt_by_messages(tokenizer=tokenizer, messages=messages)
-        # cur_prompt = f"{cur_prompt}\n{no_thinking_prompt}\n"
-        # cur_prompt = f"{cur_prompt}{skip_trap_thinking_prompt}"
         prompt_batch.append(cur_prompt)
     print(prompt_batch[0])
 
@@ -217,6 +212,7 @@ def infer(args):
         is_correct = any(is_correct_list)
         if is_correct:
             correct_cnt += 1
+        file_outputs[i]['llm_response'] = d['generated_responses'][0]
         file_outputs[i]['generated_answers'] = generated_answers
         file_outputs[i]['gold_answer'] = gt_ans
         file_outputs[i]['is_correct'] = is_correct

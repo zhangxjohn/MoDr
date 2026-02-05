@@ -1,7 +1,7 @@
 import json
 import torch
 from transformers import PreTrainedTokenizerFast, GenerationConfig
-from train.scripts.raven_modeling_minimal import RavenForCausalLM, RavenConfig
+from train.raven_modeling_minimal import RavenForCausalLM, RavenConfig
 import importlib.util
 import os
 import argparse
@@ -29,8 +29,8 @@ def save_completions(completions, filepath):
 
 def parse_args():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--model_name_or_path', type=str, default=f"/mnt/share2/home/zhangxj/runs/recurrent_regular_answer_svd_gsm8k_250422/final", help="model dir")
-    parser.add_argument('--origin_model_path', type=str, default=f"/mnt/share2/llm_zoo/huginn-0125-origin", help="model dir")
+    parser.add_argument('--model_name_or_path', type=str, default=None, help="model dir")
+    parser.add_argument('--origin_model_path', type=str, default=None, help="model dir")
     parser.add_argument('--num_choices', type=int, default=1, help="n for sampling")
     parser.add_argument("--k", type=int, default=1, help="Value of k for pass@k calculation")
     parser.add_argument("--data_dir", default=f"{script_dir}/data", type=str)
@@ -121,7 +121,7 @@ def infer(args):
         out_file = f'{args.output_dir}/{model_name}/{args.data_name}/{out_file_prefix}_stp{args.num_steps}_s{args.start_idx}_e{args.end_idx}_rc{args.router_choice_idx}.jsonl'
     else:
         out_file = f'{args.output_dir}/{model_name}/{args.data_name}/{out_file_prefix}_stp{args.num_steps}_s{args.start_idx}_e{args.end_idx}.jsonl'
-    generate_output_file = f'{args.output_dir}/{model_name}/{args.data_name}/{out_file_prefix}_stp{args.num_steps}_s{args.start_idx}_e{args.end_idx}_generation.json'
+    trajectory_output_file = f'{args.output_dir}/{model_name}/{args.data_name}/{out_file_prefix}_stp{args.num_steps}_s{args.start_idx}_e{args.end_idx}_trajectory.jsonl'
 
     if os.path.exists(out_file):
         print(f"Completely same name file({out_file}) exist, skip generation, save file and check correct")
@@ -185,32 +185,43 @@ def infer(args):
         bos_token_id=65504,
         pad_token_id=65509)
     
+    trajectory_choice_count = {}
     file_outputs = []
     correct_cnt = 0
-    for i, data in enumerate(tqdm(prompt_batch)):
-        input_ids = tokenizer.encode(data, return_tensors="pt", add_special_tokens=False).to("cuda")
-        outputs = llm.generate(input_ids, config, tokenizer=tokenizer, num_steps=args.num_steps, num_choices=args.num_choices)
-        response = tokenizer.decode(outputs.sequences[0], skip_special_tokens=False)
-        response = extract_huginn_answer(response)
-        d = examples[i]
-        question = parse_question(d, args.data_name)
-        generated_responses = []
-        generated_responses.append(response)
-        file_outputs.append({
-            "question": question,
-            "generated_responses": generated_responses,
-        })
-        if "id" in d:
-            file_outputs[i]["id"] = d["id"]
-        if "source" in d:
-            file_outputs[i]["source"] = d["source"]
+    with open(trajectory_output_file, "w", encoding="utf-8") as f:
+        for i, data in enumerate(tqdm(prompt_batch)):
+            input_ids = tokenizer.encode(data, return_tensors="pt", add_special_tokens=False).to("cuda")
+            try:
+                outputs = llm.generate(input_ids, config, tokenizer=tokenizer, num_steps=args.num_steps, num_choices=args.num_choices)
+                response = tokenizer.decode(outputs.sequences[0], skip_special_tokens=False)
+                trajectory_choice_idx = llm.trajectory_choice_idx
+                if llm.config.router_type == "normal":
+                    trajectory_choice_list = [0]
+                else:
+                    trajectory_choice_list = [item['sample_0'][0][0] for item in trajectory_choice_idx]
+                f.write(json.dumps({"sample": i, "trajectory": trajectory_choice_list}, ensure_ascii=False))
+                f.write("\n")
+                for choice in trajectory_choice_list:
+                    if choice not in trajectory_choice_count:
+                        trajectory_choice_count[choice] = 0
+                    trajectory_choice_count[choice] += 1
+            except Exception as e:
+                print(f"Error generating response: {e}")
+                response = ""
+            response = extract_huginn_answer(response)
+            d = examples[i]
+            question = parse_question(d, args.data_name)
+            generated_responses = []
+            generated_responses.append(response)
+            file_outputs.append({
+                "question": question,
+                "generated_responses": generated_responses,
+            })
+            if "id" in d:
+                file_outputs[i]["id"] = d["id"]
+            if "source" in d:
+                file_outputs[i]["source"] = d["source"]
     print(f"llm generate done, count: {len(file_outputs)}")
-
-    # try:
-    #     with open(generate_output_file, "w", encoding='utf-8') as f:
-    #         f.write(json.dumps(file_outputs, ensure_ascii=False, indent=2))
-    # except Exception as e:
-    #     print(f"Error writing to file: {e}")
 
     pass_at_k_list = []
     k = args.k
@@ -256,8 +267,10 @@ def infer(args):
     output_content = []
     output_content.append(f"correct cnt / total cnt: {correct_cnt}/{len(examples)}")
     output_content.append(f"Acc: {correct_cnt / len(examples):.4f}")
+    output_content.append(f"trajectory choice count: {trajectory_choice_count}")
     print(f"correct cnt / total cnt: {correct_cnt}/{len(examples)}")
     print(f"Acc: {correct_cnt / len(examples):.4f}")
+    print(f"trajectory choice count: {trajectory_choice_count}")
 
     if pass_at_k_list:
         average_pass_at_k = sum(pass_at_k_list) / len(pass_at_k_list)

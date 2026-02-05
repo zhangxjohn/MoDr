@@ -462,7 +462,6 @@ class RavenRouter(torch.nn.Module):
     def reset_parameters(self) -> None:
         import torch.nn.init  as init
         init.kaiming_uniform_(self.weight, a=math.sqrt(5))
-        # init.orthogonal_(self.weight)
 
     def forward(self, hidden_states, mask=None):
         bsz, seq_len, h = hidden_states.shape   # [bsz, seq_len, h]
@@ -476,20 +475,8 @@ class RavenRouter(torch.nn.Module):
             valid_counts = mask.sum(dim=1, keepdim=True).to(logits.dtype) # [bsz, 1]
             valid_counts = valid_counts + 1e-8 
             logits = logits.sum(dim=1) / valid_counts # [bsz, num_branches]
-            # float_mask = mask.unsqueeze(-1).to(logits.dtype) # [bsz, seq_len, 1]
-            # attention_weights = torch.softmax(logits, dim=1)  # [bsz, seq_len, num_branches]
-            # attention_weights = attention_weights * float_mask
-            # attention_weights = attention_weights / (attention_weights.sum(dim=1, keepdim=True) + 1e-8)
-            # logits = (logits * attention_weights).sum(dim=1)  # [bsz, num_branches]
         else:
             logits = logits.mean(dim=1)
-            # logits = logits[:, -1, :]
-        # logits = F.linear(hidden_states, self.weight, None)
-        # if mask is not None:
-        #     last_non_masked = mask.sum(dim=1) - 1  # [bsz]
-        #     logits = logits.gather(1, last_non_masked.unsqueeze(1).unsqueeze(2).expand(-1, 1, logits.size(-1))).squeeze(1)
-        # else:
-        #     logits = logits[:, -1, :]
         if self.scoring_func == 'softmax':
             scores = logits.softmax(dim=-1) # [bsz, num_branches]
         elif self.scoring_func == 'sigmoid':
@@ -500,32 +487,8 @@ class RavenRouter(torch.nn.Module):
         ### select top-k branches
         if self.topk_method == "noaux_tc":
             scores_for_choice = scores + self.e_score_correction_bias # [bsz, num_branches]
-            if self.n_group > 1 and self.topk_group > 1 and self.topk_group <= self.n_group and self.num_branches % self.n_group == 0:
-                group_scores = (
-                    scores_for_choice.view(bsz, self.n_group, -1).topk(2, dim=-1)[0].sum(dim=-1)
-                )  # [bsz, n_group]
-                group_idx = torch.topk(
-                    group_scores, k=self.topk_group, dim=-1, sorted=False
-                )[
-                    1
-                ]  # [bsz, top_k_group]
-                group_mask = torch.zeros_like(group_scores)  # [bsz, n_group]
-                group_mask.scatter_(1, group_idx, 1)  # [bsz, n_group]
-                score_mask = (
-                    group_mask.unsqueeze(-1) # [bsz, n_group, 1]
-                    .expand(
-                        bsz, self.n_group, self.num_branches // self.n_group
-                    ) # [bsz, n_group, num_branches//n_group]   有些组全部为0，有些组全部为1
-                    .reshape(bsz, -1)
-                )  # [bsz, num_branches]
-                tmp_scores = scores_for_choice.masked_fill(~score_mask.bool(), 0.0)  # [bsz, num_branches]  将0的位置填充为数值0
-                _, topk_idx = torch.topk(
-                    tmp_scores, k=self.top_k, dim=-1, sorted=False
-                ) # [bsz, topk]
-                topk_weight = scores.gather(1, topk_idx) # [bsz, topk]
-            else:
-                _, topk_idx = torch.topk(scores_for_choice, k=self.top_k, dim=-1, sorted=False) # [bsz, topk]
-                topk_weight = scores.gather(1, topk_idx) # [bsz, topk]
+            _, topk_idx = torch.topk(scores_for_choice, k=self.top_k, dim=-1, sorted=False) # [bsz, topk]
+            topk_weight = scores.gather(1, topk_idx) # [bsz, topk]
         else:
             _, topk_idx = torch.topk(scores, k=self.top_k, dim=-1, sorted=False)  # [bsz, topk], [bsz, topk]
             topk_weight = scores.gather(1, topk_idx) # [bsz, topk]
@@ -632,7 +595,10 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
         self.svd_merged_weights: dict[str, torch.Tensor] = None
 
         ########################## Add adaptive router mechanism
-        self.router = torch.nn.ModuleList([RavenRouter(config) for _ in range(self.config.num_choices)])
+        if self.config.router_type == "gate":
+            self.router = torch.nn.ModuleList([RavenRouter(config) for _ in range(self.config.num_choices)])
+        else:
+            self.router = None
         # self.router = RavenRouter(config)
         self._moe_router_counts = []
         self.topk_idxs = []
@@ -657,8 +623,7 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
             else:
                 d, k = (self.config.n_embd, self.config.n_embd)
             B = torch.zeros(size=(d, lora_r), requires_grad=True)
-            A = torch.empty((lora_r, k), requires_grad=True)
-
+            A = torch.empty((lora_r, k), requires_grad=True)   
             return A, B
 
         decompose_param_dict = torch.nn.ParameterDict()
@@ -709,7 +674,7 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
                         # A = torch.normal(mean=0, std=1 / lora_r, size=(lora_r, k), requires_grad=True)
                         torch.nn.init.kaiming_uniform_(param, a=math.sqrt(5))
 
-        if self.config.router_type == 'ds':
+        if self.config.router_type == "gate":
             try:
                 self.router.reset_parameters()
             except:
@@ -839,8 +804,8 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
             freqs_cis = self.freqs_cis.index_select(1, position_ids.squeeze())
         elif cache_position is not None:
             freqs_cis = self.freqs_cis[:, cache_position]
-        # if num_steps is None:
-        #     num_steps = (self.config.num_steps[0], self.config.num_steps[1])
+        if not self.training and num_steps is None:
+            num_steps = (self.config.num_steps[0], self.config.num_steps[1])
         if input_embeds is None:
             input_embeds = self.transformer.wte(input_ids)
 
@@ -929,41 +894,71 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
 
         num_choices = getattr(self.config, 'num_choices') if num_choices is None else num_choices
 
-        # if self.training and num_choices > 1:
-        #     num_steps_no_grad = max(1, math.ceil(num_steps_no_grad / num_choices))
-        #     num_steps_with_grad = max(1, math.ceil(num_steps_with_grad / num_choices))
+        if self.training and num_choices > 1:
+            num_steps_no_grad = max(1, math.ceil(num_steps_no_grad / num_choices))
+            num_steps_with_grad = max(1, math.ceil(num_steps_with_grad / num_choices))
 
-        # from transformers import PreTrainedTokenizerFast
-        # origin_model_path = "/mnt/share2/llm_zoo/huginn-0125"
-        # tokenizer = PreTrainedTokenizerFast.from_pretrained(origin_model_path)
-        
         choice_counts = {}
         for bs in range(x.shape[0]):
             choice_counts[f"sample_{bs}"] = []
         aux_losses = 0
         aux_loss = None
-        # out_x = []
+        out_x = []
         for idx_router in range(num_choices):
-            if self.config.router_type != 'ds':
+            if self.config.router_type == "normal":
                 topk_weight, aux_loss = 0, None
                 topk_idx = random.randint(0, self.config.num_branches - 1)
-            else:
+            elif self.config.router_type == "random":
                 if self.config.router_choice_idx is None:
-                    # input_router = x
-                    # input_router = torch.add(x, input_embeds.to(x.device))
-                    input_router = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
-                    topk_idx, topk_weight, aux_loss = self.router[idx_router](input_router, mask=mask) 
-                    # topk_idx = random.randint(0, self.config.num_branches - 1)
-                    # topk_idx = torch.tensor([[topk_idx]], dtype=torch.int).to(x.device)
-                    # topk_weight = torch.tensor([[1]], dtype=input_embeds.dtype).to(x.device)
-                    # aux_loss = None
+                    topk_idx = random.sample(range(self.config.num_branches), x.shape[0])
+                    topk_idx = torch.tensor([topk_idx], dtype=torch.int).to(x.device).reshape(x.shape[0], 1)
+                    topk_weight = torch.tensor([[1]*x.shape[0]], dtype=input_embeds.dtype).to(x.device).reshape(x.shape[0], 1)
+                    aux_loss = None
                 else:
                     topk_idx = torch.tensor([[self.config.router_choice_idx]], dtype=torch.int).to(x.device)
                     topk_weight = torch.tensor([[1]], dtype=input_embeds.dtype).to(x.device)
                     aux_loss = None
+            elif self.config.router_type == "gate":
+                if self.config.router_choice_idx is None:
+                    input_router = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
+                    topk_idx, topk_weight, aux_loss = self.router[idx_router](input_router, mask=mask) 
+                    # if self.training or num_choices > 1:
+                    #     input_router = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
+                    #     topk_idx, topk_weight, aux_loss = self.router[idx_router](input_router, mask=mask)                         
+                    # else:
+                    #     topk_idx_count = []
+                    #     for _ in range(10):
+                    #         x = self.initialize_state(input_embeds) if input_states is None else input_states.clone()
+                    #         input_router = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
+                    #         topk_idx, topk_weight, aux_loss = self.router[idx_router](input_router, mask=mask) 
+                    #         topk_idx_count.append(topk_idx.item())
+                    #     topk_idx_count = Counter(topk_idx_count)
+                    #     topk_idx = max(topk_idx_count, key=topk_idx_count.get)
+                    #     topk_idx = torch.tensor([[topk_idx]], dtype=torch.int).to(x.device)
+                    #     topk_weight = torch.tensor([[1]], dtype=input_embeds.dtype).to(x.device)
+                    #     aux_loss = None
+
+                    #     while True:
+                    #         x = self.initialize_state(input_embeds) if input_states is None else input_states.clone()
+                    #         input_router_ = self.transformer.adapter(torch.cat([x, input_embeds.to(x.device)], dim=-1))
+                    #         topk_idx_, _, _ = self.router[idx_router](input_router_, mask=mask) 
+                    #         if topk_idx_.item() == topk_idx.item():
+                    #             break
+                else:
+                    if self.config.router_choice_idx == 'random':
+                        topk_idx = random.sample(range(self.config.num_branches), x.shape[0])
+                        topk_idx = torch.tensor([topk_idx], dtype=torch.int).to(x.device).reshape(x.shape[0], 1)
+                        topk_weight = torch.tensor([[1]*x.shape[0]], dtype=input_embeds.dtype).to(x.device).reshape(x.shape[0], 1)
+                        aux_loss = None
+                    else:
+                        topk_idx = torch.tensor([[self.config.router_choice_idx]], dtype=torch.int).to(x.device)
+                        topk_weight = torch.tensor([[1]], dtype=input_embeds.dtype).to(x.device)
+                        aux_loss = None
 
                 aux_losses += aux_loss if aux_loss is not None else 0
                 self.topk_idxs.append(topk_idx)
+            
+            if self.config.router_type in ["random", "gate"]:
                 for bs in range(x.shape[0]):
                     try:
                         try:
@@ -979,7 +974,7 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
                 # for now running with find_unused_params=True enabled even though the graph structure is (technically) clear
                 # and all parameters are always used
                 for step in range(num_steps_no_grad):
-                    if self.config.router_type != 'ds':
+                    if self.config.router_type == "normal":
                         x, block_idx, attn_maps = self.core_block_forward(
                             x=x,
                             input_embeds=input_embeds,
@@ -998,9 +993,9 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
                             input_embeds=input_embeds,
                             freqs_cis=freqs_cis, mask=mask, past_key_values=past_key_values,
                             block_idx=block_idx, attn_maps=attn_maps, return_attn=return_attn)
-                        
+
             for step in range(num_steps_with_grad):
-                if self.config.router_type != 'ds':
+                if self.config.router_type == "normal":
                     x, block_idx, attn_maps = self.core_block_forward(
                         x=x,
                         input_embeds=input_embeds,
@@ -1020,102 +1015,26 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
                         freqs_cis=freqs_cis, mask=mask, past_key_values=past_key_values,
                         block_idx=block_idx, attn_maps=attn_maps, return_attn=return_attn)
 
-            # if self.config.router_type == 'ds':
-            #     if idx_router != num_choices - 1:
-            #         out_x.append(x * 0.001)
-            #     else:
-            #         out_x.append(x)
-
-            # hidden_states.append(torch.mean(x, dim=1))
-            # if len(hidden_states) > 1:
-            #     _, embedding_mag, _ = self.compute_embedding_mag(hidden_states)
-            #     _, embedding_ang, _ = self.compute_embedding_ang(hidden_states)
-            #     print(embedding_mag, embedding_ang)
-
-            # # Coda layers
-            # cx = self.transformer.ln_f(x)
-            # for block_idx, block in enumerate(self.transformer.coda, start=1):
-            #     cx, attn_map = block(cx, freqs_cis, -block_idx, mask, past_key_values, return_attn=return_attn)
-            #     attn_maps[-block_idx] = attn_map
-            # out = self.transformer.ln_f(cx)
-            # logits = self.lm_head(out).float()
-            # next_token_logits = logits[:, -1, :]
-            # try:
-            #     next_token = self._sample_next_token(next_token_logits, temperature=0.0001, top_p=1)
-            #     next_token_str = tokenizer.decode(next_token[0])
-            #     print(next_token_str)
-            # except:
-            #     pass
-            # print("--------------------------------")
+            if self.config.router_type == "gate" and num_choices > 1:
+                if idx_router != num_choices - 1:
+                    out_x.append(x)
+                else:
+                    out_x.append(x)
 
             if aux_loss is not None:
                 x = AddAuxiliaryLoss.apply(x, aux_loss)
 
-        # if self.config.router_type == 'ds':
-        #     x = torch.mean(torch.stack(out_x), dim=0)
+        if self.config.router_type == "gate" and len(out_x) > 1:
+            x = torch.mean(torch.stack(out_x), dim=0)
 
         self._moe_router_counts.clear()
         self._moe_router_counts.append(choice_counts)
         self._moe_router_counts.append(aux_losses/num_choices)
 
-        # if not self.training and choice_counts != {} and self.config.router_type == 'ds':
-        #     print(choice_counts)
-        #     print("--------------------------------")
+        if not self.training and choice_counts != {}:
+            self.trajectory_choice_idx.append(choice_counts)
 
         return self.transformer.ln_f(x), num_steps_no_grad, num_steps_with_grad, x.detach(), block_idx, attn_maps
-
-    def compute_embedding_mag(self, hidden_states):
-        hs_all_layer = hidden_states
-        layer_num = len(hs_all_layer)
-
-        if layer_num < 2:
-            raise ValueError("At least 2 layers are required to compute differences.")
-
-        norm_denominator = torch.norm(hs_all_layer[-1] - hs_all_layer[0], p=2)
-        al_repdiff = [hs_all_layer[i+1] - hs_all_layer[i] for i in range(layer_num - 1)]
-        al_repdiff_norm = [torch.norm(diff, p=2) / norm_denominator for diff in al_repdiff]
-        al_repdiff_norm_tensor = torch.tensor(al_repdiff_norm)
-        al_repdiff_ave = torch.mean(al_repdiff_norm_tensor).item()
-        if len(al_repdiff_norm) >= 2:
-            al_repdiff_var = torch.var(al_repdiff_norm_tensor, correction=1).item()
-        else:
-            al_repdiff_var = 0.0
-        return al_repdiff_norm, al_repdiff_ave, al_repdiff_var
-
-    def compute_embedding_ang(self, hidden_states):
-        hs_all_layer = hidden_states
-        layer_num = len(hs_all_layer)
-
-        if layer_num < 2:
-            raise ValueError("At least 2 layers are required to compute angular differences.")
-
-        # Compute the denominator: angle between last and first layer
-        dot_product = torch.sum(hs_all_layer[-1] * hs_all_layer[0])
-        norm_last = torch.norm(hs_all_layer[-1], p=2)
-        norm_first = torch.norm(hs_all_layer[0], p=2)
-        cosine_sim = dot_product / (norm_last * norm_first)
-        cosine_sim = torch.clamp(cosine_sim, -1.0, 1.0)  # Ensure numerical stability
-        norm_denominator = torch.acos(cosine_sim)
-
-        al_semdiff = []
-        for i in range(layer_num - 1):
-            a = hs_all_layer[i + 1]
-            b = hs_all_layer[i]
-            dot_product = torch.dot(a.flatten(), b.flatten())
-            norm_a = torch.norm(a, p=2)
-            norm_b = torch.norm(b, p=2)
-            cosine_sim = dot_product / (norm_a * norm_b)
-            cosine_sim = torch.clamp(cosine_sim, -1.0, 1.0)  # Ensure numerical stability
-
-            arccos_sim = torch.acos(cosine_sim)
-            al_semdiff.append((arccos_sim / norm_denominator).item())
-
-        # Compute mean and variance
-        al_semdiff_tensor = torch.tensor(al_semdiff)
-        al_semdiff_ave = torch.mean(al_semdiff_tensor).item()
-        al_semdiff_var = torch.var(al_semdiff_tensor).item() if len(al_semdiff) >= 2 else 0.0
-
-        return al_semdiff, al_semdiff_ave, al_semdiff_var
 
     def core_block_forward(self, *args, **kwargs):
         if self.config.fine_tuning_algorithm == 'svd':
@@ -1281,8 +1200,10 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
             if return_block_idx is None:
                 return_block_idx = tmp_block_idx
 
-        y = (y.view(*topk_weight.shape, orig_shape[1], -1) * topk_weight.unsqueeze(-1).unsqueeze(-1)).sum(1)
-        y = y.view(*orig_shape)
+        if self.config.router_type == "gate" and (self.training or y.shape[0] > 1):
+            y = (y.view(*topk_weight.shape, orig_shape[1], -1) * topk_weight.unsqueeze(-1).unsqueeze(-1)).sum(1)
+        else:
+            y = y.view(*orig_shape)
 
         return y, return_block_idx, attn_maps
 

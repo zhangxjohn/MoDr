@@ -63,11 +63,20 @@ class RavenTrainer(Trainer):
                 
                 return entropy
 
+            def safe_flatten(lst):
+                result = []
+                for item in lst:
+                    if isinstance(item, (list, tuple)):
+                        result.extend(safe_flatten(item))
+                    else:
+                        result.append(item)
+                return result
+
             positions = []
             for i in range(len(_metrics["choice_counts"]['sample_0'])):
                 position = []
                 for sample in _metrics["choice_counts"].values():
-                    position.append(sample[i][0])
+                    position.extend(safe_flatten(sample[i]))
                 positions.append(position)
 
             entropies = [calculate_entropy(position) for position in positions]

@@ -277,7 +277,6 @@ def strip_string(string):
 
     # remove percentage
     string = string.replace("\\%", "")
-    string = string.replace("\%", "")
     string = string.replace("%", "")
     
     months = r"\b(January|February|March|April|May|June|July|August|September|October|November|December)\b"
@@ -570,6 +569,10 @@ def extract_answer(pred_str, use_last_number=True):
     
 #     return ""
 def extract_answer_from_conclusion(text):
+
+    if "boxed" in text:
+        return extract_answer(text)
+    
     sentences = re.findall(
         r'\b(?:therefore|thus|hence|so)\b.*?\.',
         text,

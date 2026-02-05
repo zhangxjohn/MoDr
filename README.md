@@ -1,33 +1,129 @@
-# Adaptive Recurrent LLM
+<p align="center">
+  <h3 align="center">MoDr: Mixture-of-Depth-Recurrent Transformers for Test-Time Reasoning</h3>
+</p>
 
-![Architecture](figures/Architecture.png)
+> This work is accepted by ICLR'26.
 
-## Math Reasoning
-| Method | GSM8K | MAWPS | AQuA | MultiArith | AddSub | SingleEq |
-|--------|-------|-------|------|------------|--------|----------|
-| Dataset Size | 1319 | 238 | 254 | 600 | 395 | 508 |
-| Answer Type | Number | Number | Option | Number | Number | Number |
-| ori (r=16) | 43.59 | 71.85 | 27.95 | 79.83 | 71.90 | 76.97 |
-| ori_sft (r=16)  | 49.43 | 78.15 | 30.71 | 87.17 | 74.68 | 80.31 |
-| **ours** (r=16)  | **50.27** | **79.41** | **33.86** | **90.17** | **76.20** | **80.51** |
-- Date: 2025-06-27
+## Abstract
 
+Large Language Models have demonstrated superior reasoning capabilities by generating step-by-step reasoning in natural language before deriving the final answer. Recently, Geiping et al. (2025) introduced 3.5B-Huginn as an alternative to this paradigm, a depth-recurrent Transformer that increases computational depth per token by reusing a recurrent block in latent space. Despite its performance gains with increasing recurrences, this approach is inadequate for tasks demanding exploration and adaptivity, a limitation arising from its single, chain-like propagation mechanism. To address this, we propose a novel dynamic multi-branches routing approach for Huginn, termed as **M**ixture-**o**f-**D**epth-**R**ecurrent (MoDr) Transformer, which enables effective exploration of the solution space by shifting linear latent reasoning into a LoRA-based multi-branch dynamic relay mode with a learnable hard-gate routing. Meanwhile, we introduce an auxiliary-loss-free load balancing strategy to mitigate the potential routing collapse. Our empirical results reveal that MoDr achieves average accuracy improvements of +7.2% and +2.48% over the original Huginn model and its fine-tuned variant, respectively, across various mathematical reasoning benchmarks and improvements of +21.21% and +1.52% on commonsense reasoning benchmarks.
 
-| LLM | GSM8K | MAWPS | AQuA | MultiArith | AddSub | SingleEq | Average |
-|-----|-------|-------|------|------------|--------|----------|---------|
-| # nums | 1319 | 238 | 254 | 600 | 395 | 508 | |
-| answer | Number | Number | Option | Number | Number | Number | |
-| ori | 43.59 | 71.85 | 27.95 | 79.83 | 71.90 | 76.97 | 62.02 |
-| ori_sft-0623 | 49.43 | 78.15 | 30.71 | 87.17 | 74.68 | 80.31 | 66.74 |
-| ours-0623 | 50.27 | 79.41 | 33.86 | 90.17 | 76.20 | 80.51 | 68.40 |
-| random-no-router-0627 | 52.77 | 76.05 | 31.89 | 90.83 | 78.48 | 77.56 | 67.93 |
-| random-no-router-0630 | 50.72 | 79.41 | 31.89 | 90.17 | 75.70 | 76.57 | 67.41 |
-| ours-0627 | 49.89 | 80.67 | 33.07 | 91.17 | 79.24 | 80.31 | 69.06 |
-| ours-0627-(random) | 48.60 | 77.73 | 29.92 | 89.17 | 74.68 | 78.35 | 66.41 |
-| ours-0627-(1) | 50.19 | 75.63 | 35.43 | 91.67 | 71.39 | 75.98 | 66.72 |
-| ours-0627-(2) | 48.07 | 79.37 | 34.65 | 89.17 | 75.19 | 80.71 | 67.86 |
-| ours-0627-(3) | 47.84 | 80.25 | 28.35 | 92.50 | 77.97 | 80.71 | 67.94 |
-| ours-0627-(4) | 49.66 | 74.37 | 26.77 | 86.83 | 70.13 | 78.15 | 64.32 |
-| ours-1choice-0703 | 49.05 | 81.09 | 35.43 | 93.67 | 78.99 | 81.89 | 70.02 |
-| ours-4choice-0703 | 40.71 | 59.66 | 24.80 | 78.17 | 57.72 | 56.50 | 52.93 |
-- Date: 2025-07-09
+## Framework Overview
+
+<div align="center">
+  <img src="images/framework.png" width="80%">
+</div>
+
+## Methodology
+
+<div align="center">
+  <img src="images/methodology.png" width="80%">
+</div>
+
+## Key Features
+
+- **Dynamic Multi-Branch Routing**: Enables effective exploration of the solution space through LoRA-based multi-branch dynamic relay mode
+- **Learnable Hard-Gate Routing**: Implements a learnable routing mechanism for adaptive branch selection
+- **Auxiliary-Loss-Free Load Balancing**: Mitigates routing collapse without additional auxiliary losses
+- **Strong Performance**: Achieves significant improvements on mathematical and commonsense reasoning benchmarks
+
+## Installation
+
+### Setup
+
+1. Clone the repository:
+```bash
+git clone https://github.com/zhangxjohn/MoDr.git
+cd MoDr
+```
+
+2. Install training dependencies:
+```bash
+cd train
+pip install -r requirements.txt
+```
+
+3. Install evaluation dependencies:
+```bash
+cd ../evaluation
+pip install -r requirements.txt
+```
+
+## Quick Start
+
+### Training
+
+We provide training scripts for different tasks:
+
+#### Mathematical Reasoning
+```bash
+bash train/scripts/run_modr_math.sh
+```
+
+#### Commonsense Reasoning
+```bash
+bash train/scripts/run_modr_cs.sh
+```
+
+#### Code Generation
+```bash
+bash train/scripts/run_modr_code.sh
+```
+
+### Evaluation
+
+After training, you can evaluate the model on various benchmarks:
+
+```bash
+cd evaluation
+python eval_hf.py \
+    --model_name_or_path /path/to/checkpoint \
+    --origin_model_path /path/to/base/model \
+    --data_name gsm8k \
+    --data_name "gsm8k" \
+    --temperature 0.0001 \
+    --start_idx 0 \
+    --end_idx -1 \
+    --split "test" \
+    --max_tokens 1024 \
+    --top_p 0.95 \
+    --seed 0 \
+    --num_steps 16 \
+    --num_choices 1 \
+    --surround_with_messages \
+```
+
+## Performance
+
+### Mathematical Reasoning
+
+<div align="center">
+  <img src="images/results_main_math.png" width="80%">
+</div>
+
+MoDr achieves average accuracy improvements of **+7.2%** and **+2.48%** over the original Huginn model and its fine-tuned variant, respectively, across various mathematical reasoning benchmarks.
+
+### Commonsense Reasoning
+
+<div align="center">
+  <img src="images/results_main_cs.png" width="80%">
+</div>
+
+MoDr shows improvements of **+21.21%** and **+1.52%** on commonsense reasoning benchmarks compared to the original Huginn model and its fine-tuned variant.
+
+## Citation
+
+If you find MoDr useful or relevant to your research, please consider citing our paper:
+
+```bibtex
+@inproceedings{zhang2026modr,
+  title={MoDr: Mixture-of-Depth-Recurrent Transformers for Test-Time Reasoning},
+  author={Zhang, Xiaojing and Wu, Haifeng and He, Gang and Shen, Jiyang and Lyu, Bochen and Zhu, Zhanxing},
+  booktitle={ICLR},
+  year={2026}
+}
+```
+
+## Acknowledgments
+
+We thank the Huginn team for their valuable contributions to the depth-recurrent Transformer architecture. The original Huginn implementation can be found at [recurrent-pretraining](https://github.com/seal-rg/recurrent-pretraining).

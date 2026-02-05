@@ -1,6 +1,5 @@
 import json
 import torch
-from peft import PeftModel
 from transformers import PreTrainedTokenizerFast, GenerationConfig, AutoModelForCausalLM
 import importlib.util
 import os
@@ -29,7 +28,7 @@ def save_completions(completions, filepath):
 
 def parse_args():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--origin_model_path', type=str, default=f"/mnt/share2/llm_zoo/Qwen2.5-3B-Instruct", help="model dir")
+    parser.add_argument('--origin_model_path', type=str, default=None, help="model dir")
     parser.add_argument('--n_sampling', type=int, default=1, help="n for sampling")
     parser.add_argument("--k", type=int, default=1, help="Value of k for pass@k calculation")
     parser.add_argument("--data_dir", default=f"{script_dir}/data", type=str)
@@ -49,7 +48,6 @@ def parse_args():
     parser.add_argument("--seed", default=0, type=int)
     parser.add_argument("--dtype", default='auto', type=str)
     parser.add_argument("--completions_save_dir", default=f"{script_dir}/completions", type=str)
-    # parser.add_argument("--use_qwen_check", action="store_true")
     parser.add_argument("--num_steps", default=16, type=int)
     args = parser.parse_args()
     
@@ -105,7 +103,7 @@ def infer(args):
     model_name_or_path = args.origin_model_path
     print(f"current eval model: {model_name_or_path}")
         
-    examples = load_data(args.data_name, args.split, args.data_dir)
+    examples = load_data(args.data_name, args.split, args.data_dir, type="math")
     if args.end_idx == -1:
         args.end_idx = len(examples)
     examples = examples[args.start_idx:args.end_idx]
@@ -145,10 +143,6 @@ def infer(args):
     print(prompt_batch[0])
     
     llm = AutoModelForCausalLM.from_pretrained(args.origin_model_path, torch_dtype=torch.bfloat16, trust_remote_code=True)
-    # checkpoint_path = "/mnt/share2/home/zhangxj/runs/recurrent_normal_solution_lora_gsm8k_250424/final"
-    # checkpoint_path = "/mnt/share2/home/zhangxj/runs/recurrent_normal_solution_lora_qwen_gsm8k_250424/final"
-    # checkpoint_path = "/mnt/share2/home/zhangxj/runs/recurrent_normal_solution_lora_peft_gsm8k_250428/final"
-    # llm = PeftModel.from_pretrained(llm, checkpoint_path)
     llm = llm.eval()
     llm = llm.cuda()
 

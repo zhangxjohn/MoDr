@@ -128,7 +128,7 @@ class RavenConfig(PretrainedConfig):
         activation_checkpoint_impl: str = "per-iteration",
         rope_base: float = 50_000,
         torch_dtype: str = "bfloat16",
-        router_type: str = 'ds',
+        router_type: str = 'gate',
         fine_tuning_algorithm: str = None,
         svd_cache_file: str = './decompose_tensor.pt',
         target_modules  =  (

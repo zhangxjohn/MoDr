@@ -1,7 +1,7 @@
 import json
 import torch
 from transformers import PreTrainedTokenizerFast, GenerationConfig
-from train.scripts.raven_modeling_minimal import RavenForCausalLM, RavenConfig
+from train.raven_modeling_minimal import RavenForCausalLM, RavenConfig
 import importlib.util
 import os
 import argparse
@@ -29,8 +29,8 @@ def save_completions(completions, filepath):
 
 def parse_args():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--model_name_or_path', type=str, default=f"/mnt/share2/home/zhangxj/runs/zhangxj_recurrent_gate_commonsense_custom_lora_E4_B8_250820/checkpoint-15500", help="model dir")
-    parser.add_argument('--origin_model_path', type=str, default=f"/mnt/share2/llm_zoo/huginn-0125-origin", help="model dir")
+    parser.add_argument('--model_name_or_path', type=str, default=None, help="model dir")
+    parser.add_argument('--origin_model_path', type=str, default=None, help="model dir")
     parser.add_argument('--num_choices', type=int, default=1, help="n for sampling")
     parser.add_argument("--k", type=int, default=1, help="Value of k for pass@k calculation")
     parser.add_argument("--data_dir", default=f"{script_dir}/data", type=str)
@@ -50,8 +50,6 @@ def parse_args():
     parser.add_argument("--seed", default=0, type=int)
     parser.add_argument("--dtype", default='auto', type=str)
     parser.add_argument("--svd_cache_file", default='./decompose_tensor.pt', type=str)
-    parser.add_argument("--completions_save_dir", default=f"{script_dir}/completions", type=str)
-    # parser.add_argument("--use_qwen_check", action="store_true")
     parser.add_argument("--num_steps", default=16, type=int)
     parser.add_argument("--router_choice_idx", default=None, type=str)
     args = parser.parse_args()
@@ -130,9 +128,6 @@ def infer(args):
         print(f"Completely same name file({out_file}) exist, skip generation, save file and check correct")
         return
     os.makedirs(f'{args.output_dir}/{model_name}/{args.data_name}', exist_ok=True)
-    # os.makedirs(f'{args.completions_save_dir}/{model_name}/{args.data_name}', exist_ok=True)
-    
-    # available_gpus = os.environ['CUDA_VISIBLE_DEVICES'].split(',')
     available_gpus = os.environ.get('CUDA_VISIBLE_DEVICES', '0').split(',')
     print(f"available_gpus: {available_gpus}")
     tokenizer = PreTrainedTokenizerFast.from_pretrained(args.origin_model_path)
@@ -203,9 +198,13 @@ def infer(args):
     correct_cnt = 0
     for i, data in enumerate(tqdm(prompt_batch)):
         input_ids = tokenizer.encode(data, return_tensors="pt", add_special_tokens=False).to("cuda")
-        outputs = llm.generate(input_ids, config, tokenizer=tokenizer, num_steps=args.num_steps, num_choices=args.num_choices)
-        response = tokenizer.decode(outputs.sequences[0], skip_special_tokens=False)
-        response = extract_huginn_answer(response)
+        try:
+            outputs = llm.generate(input_ids, config, tokenizer=tokenizer, num_steps=args.num_steps, num_choices=args.num_choices)
+            response = tokenizer.decode(outputs.sequences[0], skip_special_tokens=False)
+            response = extract_huginn_answer(response)
+        except Exception as e:
+            print(f"Error generating response: {e}")
+            response = ""
         d = examples[i]
         question = d["instruction"]
         generated_responses = []
@@ -219,12 +218,6 @@ def infer(args):
         if "source" in d:
             file_outputs[i]["source"] = d["source"]
     print(f"llm generate done, count: {len(file_outputs)}")
-
-    # try:
-    #     with open(generate_output_file, "w", encoding='utf-8') as f:
-    #         f.write(json.dumps(file_outputs, ensure_ascii=False, indent=2))
-    # except Exception as e:
-    #     print(f"Error writing to file: {e}")
 
     pass_at_k_list = []
     k = args.k
@@ -280,11 +273,6 @@ def infer(args):
     else:
         output_content.append(f"Pass@1: {correct_cnt}/{len(examples)} = {correct_cnt / len(examples):.4f}")
         print(f"Pass@1: {correct_cnt}/{len(examples)} = {correct_cnt / len(examples):.4f}")
-
-    # output_txt_path = os.path.splitext(out_file)[0] + "_results.txt"
-    # with open(output_txt_path, 'w', encoding='utf-8') as f:
-    #     for line in output_content:
-    #         f.write(line + "\n")
 
     acc = f"{correct_cnt / len(examples):.4f}"
     os.rename(out_file, out_file.replace(".jsonl", f"_pass@1-{acc}.jsonl"))
