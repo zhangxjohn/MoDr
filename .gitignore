@@ -1,0 +1,4 @@
+# 大文件数据集，请勿提交（超过 GitHub 100MB 限制）
+datasets/codefeedback_python_79k.json
+datasets/gpqa_diamond.json
+datasets/SuperGPQA-all.jsonl
