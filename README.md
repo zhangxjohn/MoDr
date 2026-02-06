@@ -79,7 +79,6 @@ cd evaluation
 python eval_hf.py \
     --model_name_or_path /path/to/checkpoint \
     --origin_model_path /path/to/base/model \
-    --data_name gsm8k \
     --data_name "gsm8k" \
     --temperature 0.0001 \
     --start_idx 0 \
